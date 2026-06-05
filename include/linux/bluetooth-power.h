@@ -90,6 +90,7 @@ struct bluetooth_power_platform_data {
 };
 
 int bt_register_slimdev(struct device *dev);
+int bt_power_set(int on);
 int get_chipset_version(void);
 
 #define BT_CMD_SLIM_TEST            0xbfac

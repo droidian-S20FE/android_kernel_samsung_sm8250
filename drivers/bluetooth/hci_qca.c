@@ -34,6 +34,7 @@
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
+#include <linux/bluetooth-power.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
@@ -162,6 +163,7 @@ struct qca_serdev {
 	struct clk	 *susclk;
 	enum qca_btsoc_type btsoc_type;
 	struct qca_power *bt_power;
+	bool use_msm_bt_power;
 	u32 init_speed;
 	u32 oper_speed;
 };
@@ -1237,6 +1239,10 @@ static const struct qca_vreg_data qca_soc_data = {
 	.num_vregs = 4,
 };
 
+static const struct qca_vreg_data qca6390_soc_data = {
+	.soc_type = QCA_WCN3990,
+};
+
 static void qca_power_shutdown(struct hci_uart *hu)
 {
 	struct serdev_device *serdev = hu->serdev;
@@ -1288,6 +1294,14 @@ static int qca_power_setup(struct hci_uart *hu, bool on)
 	int i, num_vregs, ret = 0;
 
 	qcadev = serdev_device_get_drvdata(hu->serdev);
+	if (qcadev && qcadev->use_msm_bt_power) {
+#if IS_ENABLED(CONFIG_MSM_BT_POWER)
+		return bt_power_set(on ? 1 : 0);
+#else
+		return -EINVAL;
+#endif
+	}
+
 	if (!qcadev || !qcadev->bt_power || !qcadev->bt_power->vreg_data ||
 	    !qcadev->bt_power->vreg_bulk)
 		return -EINVAL;
@@ -1357,22 +1371,26 @@ static int qca_serdev_probe(struct serdev_device *serdev)
 	serdev_device_set_drvdata(serdev, qcadev);
 	if (data && data->soc_type == QCA_WCN3990) {
 		qcadev->btsoc_type = QCA_WCN3990;
-		qcadev->bt_power = devm_kzalloc(&serdev->dev,
-						sizeof(struct qca_power),
-						GFP_KERNEL);
-		if (!qcadev->bt_power)
-			return -ENOMEM;
+		if (data->num_vregs) {
+			qcadev->bt_power = devm_kzalloc(&serdev->dev,
+							sizeof(struct qca_power),
+							GFP_KERNEL);
+			if (!qcadev->bt_power)
+				return -ENOMEM;
 
-		qcadev->bt_power->dev = &serdev->dev;
-		qcadev->bt_power->vreg_data = data;
-		err = qca_init_regulators(qcadev->bt_power, data->vregs,
-					  data->num_vregs);
-		if (err) {
-			BT_ERR("Failed to init regulators:%d", err);
-			goto out;
+			qcadev->bt_power->dev = &serdev->dev;
+			qcadev->bt_power->vreg_data = data;
+			err = qca_init_regulators(qcadev->bt_power, data->vregs,
+						  data->num_vregs);
+			if (err) {
+				BT_ERR("Failed to init regulators:%d", err);
+				goto out;
+			}
+
+			qcadev->bt_power->vregs_on = false;
+		} else {
+			qcadev->use_msm_bt_power = true;
 		}
-
-		qcadev->bt_power->vregs_on = false;
 
 		device_property_read_u32(&serdev->dev, "max-speed",
 					 &qcadev->oper_speed);
@@ -1431,6 +1449,7 @@ static void qca_serdev_remove(struct serdev_device *serdev)
 static const struct of_device_id qca_bluetooth_of_match[] = {
 	{ .compatible = "qcom,qca6174-bt" },
 	{ .compatible = "qcom,wcn3990-bt", .data = &qca_soc_data},
+	{ .compatible = "qcom,qca6390-bt", .data = &qca6390_soc_data},
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, qca_bluetooth_of_match);

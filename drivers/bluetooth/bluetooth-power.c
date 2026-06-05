@@ -672,6 +672,24 @@ out:
 	return rc;
 }
 
+int bt_power_set(int on)
+{
+	int ret;
+
+	if (!bt_power_pdata)
+		return -EPROBE_DEFER;
+
+	if (pwr_state == on)
+		return 0;
+
+	ret = bluetooth_power(on);
+	if (!ret)
+		pwr_state = on;
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(bt_power_set);
+
 static int bluetooth_toggle_radio(void *data, bool blocked)
 {
 	int ret = 0;
