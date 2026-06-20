@@ -234,6 +234,12 @@ static void rx_complete(struct usb_ep *ep, struct usb_request *req)
 
 	/* normal completion */
 	case 0:
+		if (!req->actual) {
+			dev_kfree_skb_any(skb);
+			skb = NULL;
+			break;
+		}
+
 		skb_put(skb, req->actual);
 
 		if (dev->unwrap) {
